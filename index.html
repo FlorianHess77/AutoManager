@@ -1952,6 +1952,12 @@ const sortTodos=a=>a.sort((x,y)=>(x.prio||2)-(y.prio||2)||(x.due||'9999').locale
 const openTodos=()=>sortTodos(S.todos.filter(t=>!t.done&&(!t.carId||!car(t.carId)?.archived)));
 /* für Startseite & Kalender: fremde Autos nur, wenn dort „Erinnerungen anzeigen“ gewählt ist */
 const myTodo=t=>{const c=t.carId&&car(t.carId);return!c||!c.foreign||!!c.reminders};
+const consRange=()=>{const a=num(lsGet('garage.consMin')),b=num(lsGet('garage.consMax'));return{min:a>0?a:4,max:b>0?b:15}};
+const consOdd=v=>{if(v==null)return false;const r=consRange();return v<r.min||v>r.max};
+const consTxt=v=>consOdd(v)?`<b style="color:var(--yellow)" title="ungewöhnlicher Verbrauch – Eingabe prüfen">⚠ ${fmtN(v,1)} l/100</b>`:`<b style="color:var(--text)">${fmtN(v,1)} l/100</b>`;
+function consForm(){const r=consRange();draft={kind:'cons'};openSheet('Verbrauchs-Warnung',`<form id="fCons" data-form="cons"><div class="grid2"><label class="f"><span>Warnen unter (l/100 km)</span><input name="min" inputmode="decimal" value="${fmtN(r.min,1)}"></label><label class="f"><span>Warnen über (l/100 km)</span><input name="max" inputmode="decimal" value="${fmtN(r.max,1)}"></label></div>
+ <p class="sub">Liegt ein berechneter Verbrauch außerhalb dieses Bereichs, fragt die App beim Speichern nach und markiert den Wert mit ⚠. Meist steckt eine vergessene Teiltankung oder ein vertippter km-Stand dahinter.</p></form>`,`<button class="btn primary grow" type="submit" form="fCons">Speichern</button>`)}
+async function saveCons(f){const fd=Object.fromEntries(new FormData(f));const a=num(fd.min),b=num(fd.max);if(!(a>0)||!(b>0)||a>=b){toast('Bitte zwei Zahlen eingeben, die erste kleiner');return}lsSet('garage.consMin',String(a));lsSet('garage.consMax',String(b));closeSheet();toast('Gespeichert')}
 function fuelCalc(carId){const all=S.fuel.filter(f=>f.carId===carId);
  // nach km sortieren; Tankungen ohne km-Stand nach Datum dazwischen einreihen (ihre Liter zählen mit)
  const wo=all.filter(f=>f.odo!=null).sort((a,b)=>a.odo-b.odo||a.date.localeCompare(b.date)),no=all.filter(f=>f.odo==null).sort((a,b)=>a.date.localeCompare(b.date)),list=[];let j=0;
@@ -2412,7 +2418,7 @@ function viewCar(id,tab){const c=car(id);const G0=CAR_GROUPS.find(g=>g.k===tab);
  if(tab==='fuel'){const fc=fuelCalc(id);
   h+=`<div class="card"><dl class="kv"><dt>Ø Verbrauch</dt><dd><b>${fc.avg?fmtN(fc.avg,1)+' l/100 km':'–'}</b></dd><dt>Getankt gesamt</dt><dd>${fmtN(fc.liters,1)} l</dd><dt>Kosten gesamt</dt><dd>${eur(fc.cost)}</dd><dt>Ø Literpreis</dt><dd>${fc.ppl!=null?eur(fc.ppl):'–'}</dd>${fc.perKm!=null?`<dt>Sprit pro km</dt><dd>${fmtN(fc.perKm,3)} €<div class="sub">Ø Verbrauch × Ø Literpreis</div></dd>`:''}</dl></div>
   ${consChart(id)||consHint(id)}<button class="btn primary block" data-a="fuelForm" data-car="${id}">+ Tankung</button>`+
-  fc.list.slice().reverse().map(f=>`<div class="item" data-a="fuelForm" data-id="${f.id}">${ibox('fuel','#5aa9e6')}<div class="grow"><b>${fmtN(f.liters,2)} l${f.full?'':' (Teil)'}${ppl(f)?` <span class="sub" style="font-weight:600">· ${eur3(ppl(f))}/l</span>`:''}</b><div class="sub">${fmtD(f.date)} · ${kmT(f.odo)}${fc.cons[f.id]?` · <b style="color:var(--text)">${fmtN(fc.cons[f.id],1)} l/100</b>`:''}</div>${f.station||f.type?`<div class="sub">${esc([f.type,f.station].filter(Boolean).join(' · '))}${f.photoId?' · 🧾':''}</div>`:''}</div><span class="amt">${eur(f.price)}</span></div>`).join('')+
+  fc.list.slice().reverse().map(f=>`<div class="item" data-a="fuelForm" data-id="${f.id}">${ibox('fuel','#5aa9e6')}<div class="grow"><b>${fmtN(f.liters,2)} l${f.full?'':' (Teil)'}${ppl(f)?` <span class="sub" style="font-weight:600">· ${eur3(ppl(f))}/l</span>`:''}</b><div class="sub">${fmtD(f.date)} · ${kmT(f.odo)}${fc.cons[f.id]?` · ${consTxt(fc.cons[f.id])}`:''}</div>${f.station||f.type?`<div class="sub">${esc([f.type,f.station].filter(Boolean).join(' · '))}${f.photoId?' · 🧾':''}</div>`:''}</div><span class="amt">${eur(f.price)}</span></div>`).join('')+
   (fc.list.length?'<p class="sub">Verbrauch wird zwischen zwei Volltankungen berechnet.</p>':'')}
  if(tab==='odo'){const rows=[...S.entries.filter(e=>e.carId===id&&e.odo!=null).map(e=>({date:e.date,odo:e.odo,src:'Wartung: '+(e.title||e.category)})),
   ...S.fuel.filter(f=>f.carId===id&&f.odo!=null).map(f=>({date:f.date,odo:f.odo,src:'Tanken'})),...S.odo.filter(o=>o.carId===id).map(o=>({date:o.date,odo:o.odo,src:'Manuell',id:o.id})),...(c.purchaseOdo!=null?[{date:c.purchase||c.created||'',odo:c.purchaseOdo,src:'Kauf'+(c.purchase?'':' (Datum fehlt)')}]:[]),...(c.sold?.odo!=null?[{date:c.sold.date,odo:c.sold.odo,src:'Verkauf'}]:[])]
@@ -2552,6 +2558,7 @@ function viewSettings(){const th=lsGet('garage.theme')||'dark';
  if(hasDemo())h+=`<h2>Beispieldaten</h2><div class="card"><p class="sub">Beim ersten Start wurden dein Audi A3 und dein BMW E36 mit Beispiel-Einträgen, To-dos, Lagerteilen und Tankungen angelegt.</p>
  <button class="btn primary block" data-a="demoKeepCars">Beispiele löschen, Autos behalten</button><p class="sub">Entfernt Einträge, Intervalle, To-dos, Lager, Tankungen, km-Stand und Termine. Die Technik-Liste bleibt zum Kontrollieren stehen.</p>
  <button class="btn block" data-a="demoAll">Alles Beispielhafte löschen (auch Autos)</button></div>`;
+ h+=`<h2>Verbrauchs-Warnung</h2><div class="card row between"><div><b>unter ${fmtN(consRange().min,1)} oder über ${fmtN(consRange().max,1)} l/100 km</b><div class="sub">Hinweis auf mögliche Fehleingabe beim Tanken</div></div><button class="btn" data-a="consForm">Ändern</button></div>`;
  h+=`<h2>Werkstatt-Stundensatz</h2><div class="card row between"><div><b>${shopRate()?eur(shopRate())+' / Stunde · '+shopFactor()+' % Zeit':'nicht festgelegt'}</b><div class="sub">Für „Durch Selbermachen gespart“ in der Statistik</div></div><button class="btn" data-a="rateSet">Ändern</button></div>`;
  const bd=lsGet('garage.backupDays')??'14';h+=`<h2>Backup-Erinnerung</h2><div class="seg">${[['7','7 Tage'],['14','14 Tage'],['30','30 Tage'],['0','Nie']].map(([k,l])=>`<label><input type="radio" name="bd" value="${k}" ${bd===k?'checked':''} data-change="backupDays"><span>${l}</span></label>`).join('')}</div>`;
  h+=`<h2>Gefahrenzone</h2><button class="btn danger block" data-a="wipe">Alle Daten löschen</button>`;
@@ -2906,6 +2913,8 @@ async function saveFuel(fm){const fd=Object.fromEntries(new FormData(fm));const 
  if(!f.liters){toast('Bitte Liter angeben');return}
  if(!old&&f.odo!=null){const pl=odoPlaus(f.carId,f.odo);if(pl&&pl.level==='bad'&&!await askConfirm(`${fmtN(f.odo)} km: ${pl.text}. Stimmt das?`,'Ja, speichern',false,'km-Stand prüfen'))return}
  if(f.ppl==null&&f.price)f.ppl=Math.round(f.price/f.liters*1000)/1000;if(f.price==null&&f.ppl)f.price=Math.round(f.ppl*f.liters*100)/100;
+ if(f.full&&f.odo!=null){const bak=S.fuel;S.fuel=[...bak.filter(x=>x.id!==f.id),f];let c=null;try{c=fuelCalc(f.carId).cons[f.id]}finally{S.fuel=bak}
+  if(consOdd(c)){const r=consRange();if(!await askConfirm(`Das ergibt ${fmtN(c,1)} l/100 km – außerhalb von ${fmtN(r.min,1)}–${fmtN(r.max,1)} l. Häufige Ursachen: eine Teiltankung fehlt oder ist nicht als Teil markiert, der km-Stand ist vertippt oder die Liter stimmen nicht.`,'Trotzdem speichern',false,'Verbrauch prüfen'))return}}
  const noKm=!old&&f.odo==null;
  if(draft.receipt?.data){await put('photos',{id:draft.receipt.id,data:draft.receipt.data});if(old?.photoId&&old.photoId!==draft.receipt.id)await del('photos',old.photoId);f.photoId=draft.receipt.id}
  else if(!draft.receipt&&old?.photoId){await del('photos',old.photoId);f.photoId=null}
@@ -2957,7 +2966,7 @@ async function importJSON(files){const file=files[0];if(!file)return;let d;
    for(const s of STORES){if(s==='photos')continue;for(const x of data[s])t.objectStore(s).put(x)}for(const p of photos)t.objectStore('photos').put({id:p.id,data:p.data});await txDone(t)}}
  catch(e){console.error(e);toast(e?.name==='QuotaExceededError'?'Nicht genug Speicher am Handy – Backup wurde nicht eingelesen, deine Daten sind unverändert.':'Backup konnte nicht eingelesen werden – deine Daten sind unverändert.');return}
  dataVer++;STORES.forEach(s=>{if(s!=='photos')S[s]=data[s]});memPhotos.clear();if(memOnly)photos.forEach(p=>memPhotos.set(p.id,p.data));normalizeAll();
- if(d.prefs)for(const[k,v]of Object.entries(d.prefs))if(['garage.nav','garage.theme','garage.backupDays','garage.rate','garage.rateFactor','garage.badges'].includes(k))lsSet(k,v);navSig='';applyTheme();lsSet('garage.seeded','1');toast('Backup wiederhergestellt');nav('#/home')}
+ if(d.prefs)for(const[k,v]of Object.entries(d.prefs))if(['garage.nav','garage.theme','garage.backupDays','garage.rate','garage.rateFactor','garage.badges','garage.consMin','garage.consMax'].includes(k))lsSet(k,v);navSig='';applyTheme();lsSet('garage.seeded','1');toast('Backup wiederhergestellt');nav('#/home')}
 const isRetro=()=>true;// nur noch Retro-Garage (Stil „Klassisch“ entfernt)
 function applyTheme(){const t=lsGet('garage.theme')||'dark';const dark=t==='system'?matchMedia('(prefers-color-scheme: dark)').matches:t==='dark';
  const skin='retro';document.documentElement.dataset.theme=dark?'dark':'light';document.documentElement.dataset.skin=skin;
@@ -3231,7 +3240,7 @@ async function saveReceipt(f){const fd=Object.fromEntries(new FormData(f));const
  await put('entries',e);closeSheet();toast('Beleg gespeichert');nav(`#/car/${e.carId}/hist`)}
 
 /* ================= Backup teilen ================= */
-async function backupJSON(){const photos=await allPhotos();const prefs={};['garage.nav','garage.theme','garage.backupDays','garage.rate','garage.rateFactor','garage.badges'].forEach(k=>{const v=lsGet(k);if(v!=null)prefs[k]=v});return JSON.stringify({app:'garage-wartung',version:2,exported:new Date().toISOString(),prefs,data:Object.fromEntries(STORES.filter(s=>s!=='photos').map(s=>[s,S[s]])),photos})}
+async function backupJSON(){const photos=await allPhotos();const prefs={};['garage.nav','garage.theme','garage.backupDays','garage.rate','garage.rateFactor','garage.badges','garage.consMin','garage.consMax'].forEach(k=>{const v=lsGet(k);if(v!=null)prefs[k]=v});return JSON.stringify({app:'garage-wartung',version:2,exported:new Date().toISOString(),prefs,data:Object.fromEntries(STORES.filter(s=>s!=='photos').map(s=>[s,S[s]])),photos})}
 /* Teilen braucht einen frischen Fingertipp: Chrome erlaubt navigator.share nur kurz nach dem Antippen.
    Das Backup (mit Fotos) zu bauen dauert länger – darum wird es beim Öffnen der Backup-Seite vorbereitet. */
 let sharePrep=null;
@@ -3684,7 +3693,7 @@ function activityItems(){if(actCache&&actCache.v===dataVer)return actCache.items
  for(const e of S.entries)add({date:e.date,cat:mainCat(e.category),carId:e.carId,icon:catBadge(e.category),title:e.title||e.category,
   sub:[catLabel(e.category)!==(e.title||e.category)?catLabel(e.category):'',e.odo!=null?kmT(e.odo):'',isPk(e)?pkRes(e).i+' '+(e.workshop||'Prüfstelle'):e.diy?'selbst':'Werkstatt'].filter(Boolean).join(' · '),amount:entryCost(e)||null,act:`data-a="entryView" data-id="${e.id}"`});
  const cons={};for(const c of S.cars)Object.assign(cons,fuelCalc(c.id).cons);
- for(const f of S.fuel)add({date:f.date,cat:'Tanken',carId:f.carId,icon:ibox('fuel','#5aa9e6'),title:`Getankt ${fmtN(f.liters,1)} l${f.type?' '+f.type:''}`,sub:[f.station,ppl(f)?eur3(ppl(f))+'/l':'',kmT(f.odo),cons[f.id]?fmtN(cons[f.id],1)+' l/100 km':''].filter(Boolean).join(' · '),amount:f.price,act:`data-a="fuelForm" data-id="${f.id}"`});
+ for(const f of S.fuel)add({date:f.date,cat:'Tanken',carId:f.carId,icon:ibox('fuel','#5aa9e6'),title:`Getankt ${fmtN(f.liters,1)} l${f.type?' '+f.type:''}`,sub:[f.station,ppl(f)?eur3(ppl(f))+'/l':'',kmT(f.odo),cons[f.id]?(consOdd(cons[f.id])?'⚠ ':'')+fmtN(cons[f.id],1)+' l/100 km'+(consOdd(cons[f.id])?' – prüfen':''):''].filter(Boolean).join(' · '),amount:f.price,act:`data-a="fuelForm" data-id="${f.id}"`});
  for(const o of S.odo)add({date:o.date,cat:'km-Stand',carId:o.carId,icon:ibox('gauge'),title:`km-Stand ${kmT(o.odo)}`,sub:'manuell eingetragen',act:`data-a="go" data-h="#/car/${o.carId}/odo"`});
  for(const x of S.issues)add({date:x.date,cat:'Fehler',carId:x.carId,icon:ibox(x.status==='solved'?'check':'alert',x.status==='solved'?'var(--green)':'var(--yellow)'),title:x.title,sub:['Fehler erfasst',x.codes,x.status==='solved'?'gelöst':'offen'].filter(Boolean).join(' · '),act:`data-a="issueForm" data-id="${x.id}" data-car="${x.carId}"`});
  for(const t of S.todos)if(t.done&&t.doneAt&&!t.entryId)add({date:t.doneAt,cat:'To-do',carId:t.carId,icon:ibox('check','var(--green)'),title:t.title,sub:'Aufgabe erledigt',act:`data-a="todoForm" data-id="${t.id}"`});
@@ -4067,7 +4076,7 @@ const A={
    openSheet('Eigenes Werkzeug statt Leihen',`<div class="card"><dl class="kv"><dt>Leihen hätte gekostet</dt><dd>${eur(sv)}</dd><dt>Werkzeug gekauft für</dt><dd>− ${eur(val)}</dd><dt><b>${net>=0?'Gespart':'Noch offen'}</b></dt><dd><b style="color:var(--${net>=0?'green':'yellow'})">${eur(Math.abs(net))}</b></dd></dl></div>
    <h4>Pro Werkzeug</h4>`+r.map(t=>({t,n:toolUses(t)*t.rentPrice-toolPaid(t)})).sort((a,b)=>b.n-a.n).map(({t,n})=>`<div class="item" data-a="toolView" data-id="${t.id}" style="padding:9px 12px"><div class="grow"><b style="font-size:14.5px">${esc(t.name)}</b><div class="sub">${toolUses(t)}× à ${eur(t.rentPrice)} = ${eur(toolUses(t)*t.rentPrice)} − ${eur(toolPaid(t))} Kaufpreis</div></div><b style="color:var(--${n>=0?'green':'yellow'});white-space:nowrap">${n>=0?'+':'−'} ${eur(Math.abs(n))}</b></div>`).join('')+`<p class="sub">Ersparnis = Einsätze × Leih-/Werkstattpreis minus das, was du für das Werkzeug bezahlt hast. Nur Werkzeuge mit eingetragenem Leihpreis zählen.</p>`)}},
  wrapped:d=>{lsSet('garage.wrSeen',d.y);wrappedSheet(d.y)},
- rateSet:()=>rateForm(),
+ rateSet:()=>rateForm(),consForm:()=>consForm(),
  badgeInfo:d=>{const b=BADGES.find(x=>x[0]===d.k);if(b)toast(`${b[1]} ${b[2]}: ${b[3]}`)},
  installApp:async()=>{if(installEvt){installEvt.prompt();const r=await installEvt.userChoice.catch(()=>null);installEvt=null;if(r?.outcome==='accepted')toast('Wird installiert …');render();return}
   openSheet('App installieren',`<ol style="padding-left:20px;line-height:1.7;margin-top:0"><li>Rechts oben im Browser auf <b>⋮</b> tippen</li><li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen</li><li>Bestätigen – fertig. Die App liegt dann am Startbildschirm.</li></ol><p class="sub">Am besten in Chrome öffnen. Ist die App schon installiert, öffne sie einfach über ihr Symbol – dort erscheint dieser Hinweis nicht.</p>`,`<button class="btn block" data-a="installHide">Nicht mehr anzeigen</button>`)},
@@ -4159,7 +4168,7 @@ const A={
 };
 document.addEventListener('click',e=>{if(e.target.id==='sheet'){closeSheet();return}const el=e.target.closest('[data-a]');if(!el)return;const f=A[el.dataset.a];if(f){e.preventDefault();const n=el.dataset.a;
  try{const r=UNDO_LABEL[n]?withUndo(n,()=>f(el.dataset,el,e)):f(el.dataset,el,e);if(r&&r.catch)r.catch(err=>{console.error(err);toast('Fehler: '+errText(err))})}catch(err){console.error(err);toast('Fehler: '+errText(err))}}});
-const FORMS={bat:saveBat,rate:saveRate,dlNew:saveDlNew,carDoc:saveCarDoc,shopAdd,shopEdit:saveShopEdit,restock:saveRestock,pk:savePk,tool:saveTool,tyre:saveTyre,issue:saveIssue,guide:saveGuide,receipt:saveReceipt,expose:saveExpose,ivTpl:saveIvTpl,sell:saveSell,car:saveCar,entry:saveEntry,todo:saveTodo,inv:saveInv,fuel:saveFuel,odo:saveOdo,iv:saveIv,spec:saveSpecs,dl:saveDl};
+const FORMS={cons:saveCons,bat:saveBat,rate:saveRate,dlNew:saveDlNew,carDoc:saveCarDoc,shopAdd,shopEdit:saveShopEdit,restock:saveRestock,pk:savePk,tool:saveTool,tyre:saveTyre,issue:saveIssue,guide:saveGuide,receipt:saveReceipt,expose:saveExpose,ivTpl:saveIvTpl,sell:saveSell,car:saveCar,entry:saveEntry,todo:saveTodo,inv:saveInv,fuel:saveFuel,odo:saveOdo,iv:saveIv,spec:saveSpecs,dl:saveDl};
 let saving=false;
 const errText=err=>err?.name==='QuotaExceededError'||/quota/i.test(err?.message||'')?'Der Speicher am Handy ist voll – bitte Platz schaffen (z. B. alte Fotos löschen) und nochmal versuchen.':(err?.message||String(err));
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;$$('input[inputmode=decimal]',f).forEach(calcFix);const fn=FORMS[f.dataset.form];if(!fn||saving)return;saving=true;try{await fn(f)}catch(err){console.error(err);toast('Nicht gespeichert: '+errText(err))}finally{saving=false}});
@@ -4302,7 +4311,7 @@ async function seed(){const P=(name,maker,qty,unit,price,o={})=>({name,maker,par
 })();
 
 /* ================= Updates ================= */
-const APP_VER='garage-v68';// EINZIGE Stelle für die Version – sw.js übernimmt sie beim Registrieren (sw.js?v=…)
+const APP_VER='garage-v69';// EINZIGE Stelle für die Version – sw.js übernimmt sie beim Registrieren (sw.js?v=…)
 const verNum=v=>+(/(\d+)\s*$/.exec(v||'')||[0,0])[1];
 /* Neue Version erkennen: index.html vom Server holen und die Versionsnummer vergleichen.
    Der Hinweis kommt nur, wenn der Server wirklich eine NEUERE Version hat. */
