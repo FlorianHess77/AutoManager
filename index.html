@@ -2705,7 +2705,7 @@ function entryForm(o={}){const old=o.id?S.entries.find(e=>e.id===o.id):null;let 
  if(isPk(old))return pkForm({id:old.id});if(o.category==='Pickerl')return pkForm({carId:o.carId});
  if(old)base=structuredClone(old);
  else if(o.copyOf){const src=S.entries.find(e=>e.id===o.copyOf);base={...structuredClone(src),date:today(),odo:carOdo(src.carId),photos:[]};delete base.id;delete base.demo}
- else base={carId:o.carId||defaultCarId(),date:today(),odo:null,category:o.category||'Wartung',title:o.title||'',desc:'',diy:o.diy??true,workshop:'',hours:null,labor:null,notes:o.notes||'',parts:o.parts||[],photos:[],intervalIds:o.intervalIds||[],toolIds:o.toolIds||[]};
+ else base={tyreId:o.tyreId||null,carId:o.carId||defaultCarId(),date:today(),odo:null,category:o.category||'Wartung',title:o.title||'',desc:'',diy:o.diy??true,workshop:'',hours:null,labor:null,notes:o.notes||'',parts:o.parts||[],photos:[],intervalIds:o.intervalIds||[],toolIds:o.toolIds||[]};
  if(!S.cars.length){toast('Lege zuerst ein Auto an');return carForm()}
  if(!base.carId)base.carId=defaultCarId();if(!old&&base.odo==null)base.odo=carOdo(base.carId);
  draft={kind:'entry',...base,toolIds:[...(base.toolIds||[])],id:old?old.id:null,todoId:o.todoId||null,issueId:o.issueId||null,photos:(base.photos||[]).map(p=>({...p}))};
@@ -2716,6 +2716,7 @@ function entryForm(o={}){const old=o.id?S.entries.find(e=>e.id===o.id):null;let 
  <label class="f"><span>Auto</span><select name="carId" data-change="entryCar">${carOptions(d.carId)}</select></label>
  <div class="grid2"><label class="f"><span>Datum</span><input type="date" name="date" value="${esc(d.date)}" required></label><label class="f"><span>km-Stand</span><input name="odo" inputmode="numeric" value="${valN(d.odo)}"></label></div>
  <label class="f"><span>Kategorie</span><select name="category" data-change="entryCat">${catOptions(d.category,null,true)}</select></label>
+ <div id="tyreBox" ${d.category==='Reifen'?'':'hidden'}></div>
  <label class="f"><span>Titel</span><input name="title" value="${esc(d.title)}" placeholder="z. B. Ölwechsel mit Filter"></label>
  <div class="seg"><label><input type="radio" name="diy" value="1" ${d.diy?'checked':''}><span>🔧 Selbst gemacht</span></label><label><input type="radio" name="diy" value="0" ${!d.diy?'checked':''}><span>🏭 Werkstatt</span></label></div>
  <label class="f ws-only" ${d.diy?'hidden':''}><span>Werkstatt</span><input name="workshop" list="dl-shops" value="${esc(d.workshop)}" placeholder="z. B. Freie Werkstatt Huber"></label>
@@ -2728,7 +2729,7 @@ function entryForm(o={}){const old=o.id?S.entries.find(e=>e.id===o.id):null;let 
  ${sec('desc','Beschreibung & Notizen',!!(d.desc||d.notes),`<label class="f"><span>Beschreibung / Arbeitsschritte</span><textarea name="desc">${esc(d.desc)}</textarea></label><label class="f"><span>Notizen</span><textarea name="notes">${esc(d.notes)}</textarea></label>`)}
  ${datalists()}</form>`;
  openSheet(old?'Eintrag bearbeiten':'Neuer Eintrag',body,`${old?`<button type="button" class="btn danger" data-a="entryDelete" data-id="${old.id}">Löschen</button>`:''}<button class="btn primary grow" type="submit" form="fEntry">Speichern</button>`);
- renderParts();renderIvChecks();renderPhotos();updateTotal();if(!old)ivAutoMatch(true);updSecs()}
+ renderParts();renderIvChecks();renderTyreBox();renderPhotos();updateTotal();if(!old)ivAutoMatch(true);updSecs()}
 /* Zusammenfassung in den eingeklappten Abschnitten des Eintrag-Formulars */
 function updSecs(){const f=$('#fEntry');if(!f)return;const set=(k,v)=>{const el=$('#sum-'+k);if(el)el.textContent=v};
  const pr=$$('#parts .prow').length,tot=$$('#parts [data-k=price]').reduce((s,i)=>s+(num(i.value)||0),0);set('parts',pr?`${pr} ${pr===1?'Teil':'Teile'}${tot?' · '+eur(tot):''}`:'keine');
@@ -2747,6 +2748,19 @@ function partRow(p,i){const mode=draft.kind;
 function renderParts(){$('#parts').innerHTML=draft.parts.map(partRow).join('')||'<p class="muted">Noch keine Teile.</p>';if(draft.kind==='entry')updateTotal()}
 function readParts(){return $$('#parts .prow').map(r=>{const g=k=>$(`[data-k="${k}"]`,r);return{invId:g('invId')?.value||'',name:g('name').value.trim(),maker:g('maker').value.trim(),partNo:g('partNo').value.trim(),qty:num(g('qty').value),unit:g('unit').value,price:num(g('price').value),spec:g('spec').value.trim(),shop:g('shop')?.value.trim()||'',warranty:g('warranty')?num(g('warranty').value):null}})}
 function updateTotal(){const el=$('#entryTotal');if(!el)return;const p=$$('#parts [data-k=price]').reduce((s,i)=>s+(num(i.value)||0),0);el.textContent=eur(p+(num($('#fEntry [name=labor]').value)||0));updSecs()}
+function tyreGuess(carId,hint){const sets=S.tyres.filter(t=>t.carId===carId);const h=(hint||'').toLowerCase();const md=today().slice(5);
+ const want=/winter/.test(h)?'Winter':/sommer/.test(h)?'Sommer':(md>='09-01'||md<='02-28')?'Winter':'Sommer';
+ return(sets.find(t=>!t.mounted&&t.season===want)||sets.find(t=>!t.mounted))?.id||null}
+function renderTyreBox(){const box=$('#tyreBox');if(!box)return;const carId=$('#fEntry [name=carId]')?.value||draft.carId,cat=$('#fEntry [name=category]')?.value||draft.category;box.hidden=cat!=='Reifen';if(cat!=='Reifen')return;
+ const sets=S.tyres.filter(t=>t.carId===carId);if(draft.tyreId===undefined||(draft.tyreId&&!sets.some(t=>t.id===draft.tyreId)))draft.tyreId=null;
+ if(draft.tyreAuto!==false&&!draft.id&&draft.tyreId==null&&!draft.tyrePicked)draft.tyreId=tyreGuess(carId,$('#fEntry [name=title]')?.value);
+ const ic=t=>t.season==='Winter'?'❄️':t.season==='Sommer'?'☀️':'🌦️';
+ box.innerHTML=`<div class="card" style="padding:10px 12px;margin-bottom:12px"><div class="sub" style="margin-bottom:6px"><b style="color:var(--text)">Reifensatz montiert</b> – wird ab diesem km-Stand mitgezählt, der bisherige gilt als abmontiert.</div>
+ ${sets.length?sets.map(t=>`<label class="checkline" style="margin:4px 0"><input type="radio" name="tyreId" value="${t.id}" ${draft.tyreId===t.id?'checked':''} data-change="tyrePick"><span style="flex:1;min-width:0">${ic(t)} ${esc(t.season)}reifen${t.brand?' · '+esc(t.brand):''}<span class="sub" style="display:block">${esc([t.size,t.mounted?'ist montiert':''].filter(Boolean).join(' · '))}</span></span></label>`).join('')+`<label class="checkline" style="margin:4px 0"><input type="radio" name="tyreId" value="" ${!draft.tyreId?'checked':''} data-change="tyrePick"><span style="flex:1">Kein Wechsel (z. B. Reparatur, Auswuchten)</span></label>`
+ :`<p class="sub" style="margin:0">Für dieses Auto sind noch keine Reifensätze angelegt. <button type="button" class="linkbtn" data-a="go" data-h="#/car/${carId}/tyre">Reifensätze anlegen</button></p>`}</div>`}
+async function mountTyreAt(t,odo,date){const cur=odo??carOdo(t.carId);
+ for(const o of S.tyres.filter(x=>x.carId===t.carId&&x.mounted&&x.id!==t.id)){const d=o.mountedOdo!=null&&cur!=null?Math.max(0,cur-o.mountedOdo):0;o.kmTotal=(o.kmTotal||0)+d;o.mounted=false;o.mountedOdo=null;o.unmountedDate=date||today();await put('tyres',o)}
+ if(!t.mounted){t.mounted=true;t.mountedOdo=cur;t.mountedDate=date||today();await put('tyres',t)}}
 function renderIvChecks(){const box=$('#ivChecks');const ivs=S.intervals.filter(i=>i.carId===draft.carId);
  box.innerHTML=ivs.length?ivs.map(iv=>`<label class="checkline"><input type="checkbox" value="${iv.id}" ${draft.intervalIds.includes(iv.id)?'checked':''}><span>${esc(iv.name)} <span class="sub">(${esc(ivRule(iv))})</span></span></label>`).join(''):'<p class="sub">Für dieses Auto sind keine Intervalle angelegt.</p>';updSecs()}
 function ivAutoMatch(silent){if(!$('#ivChecks')||draft?.kind!=='entry')return;const txt=[$('#fEntry [name=title]').value,...$$('#parts [data-k=name]').map(i=>i.value)].join(' ').toLowerCase();
@@ -2761,6 +2775,7 @@ async function saveEntry(f){const fd=Object.fromEntries(new FormData(f));const o
  const ivIds=checkedIv().filter(id=>S.intervals.some(i=>i.id===id&&i.carId===fd.carId));
  const e={id:draft.id||uid(),carId:fd.carId,date:fd.date,odo:num(fd.odo),category:fd.category,title:fd.title.trim()||fd.category,desc:fd.desc.trim(),diy:fd.diy==='1',workshop:fd.workshop.trim(),hours:num(fd.hours),labor:num(fd.labor),notes:fd.notes.trim(),
   parts:readParts().filter(p=>p.name||p.partNo||p.price),photos:draft.photos.map(({id,tag,type,name})=>type==='pdf'?{id,tag,type,name}:{id,tag}),intervalIds:ivIds,toolIds:(draft.toolIds||[]).filter(id=>S.tools.some(t=>t.id===id)),created:old?.created||new Date().toISOString()};
+ const tySet=fd.category==='Reifen'&&fd.tyreId?S.tyres.find(t=>t.id===fd.tyreId&&t.carId===fd.carId):null;if(tySet){e.tyreId=tySet.id;if(!fd.title.trim())e.title=`${tySet.season}reifen montiert`}else if(old?.tyreId&&fd.category==='Reifen'&&fd.tyreId==='')e.tyreId=null;else if(old?.tyreId)e.tyreId=old.tyreId;
  if(old?.demo)e.demo=true;
  const cur=carOdo(e.carId);if(!old&&e.odo!=null&&cur!=null&&e.odo<cur-50000&&!await askConfirm(`Der km-Stand ${fmtN(e.odo)} liegt weit unter dem aktuellen Stand (${fmtN(cur)} km). Tippfehler?`,'Trotzdem speichern',false,'km-Stand prüfen'))return;
  if(old)for(const p of old.parts||[])if(p.invId){const it=S.inventory.find(i=>i.id===p.invId);if(it){it.qty=r3((it.qty||0)+conv(p.qty||0,p.unit,it.unit));await put('inventory',it)}}
@@ -2769,10 +2784,11 @@ async function saveEntry(f){const fd=Object.fromEntries(new FormData(f));const o
  for(const p of draft.photos)if(p.data)await put('photos',{id:p.id,data:p.data});
  for(const p of old?.photos||[])if(!e.photos.some(x=>x.id===p.id))await del('photos',p.id);
  await put('entries',e);
+ let tyMsg='';if(tySet&&!tySet.mounted&&(!old||old.tyreId!==tySet.id)){const prev=S.tyres.find(t=>t.carId===tySet.carId&&t.mounted);await mountTyreAt(tySet,e.odo,e.date);tyMsg=` · ${tySet.season}reifen montiert${prev?`, ${prev.season}reifen abmontiert`:''}`}
  if(draft.todoId){const t=S.todos.find(t=>t.id===draft.todoId);if(t){t.done=true;t.doneAt=t.doneAt||e.date;t.entryId=e.id;await put('todos',t)}}
  if(draft.issueId){const x=S.issues.find(i=>i.id===draft.issueId);if(x){x.status='solved';x.solvedEntryId=e.id;x.solvedDate=e.date;await put('issues',x)}}
  const wh=old?[]:warrantyHits(e);if(wh.length)setTimeout(()=>warrantySheet(wh),600);
- histQ='';histCat='';closeSheet();toast(ivIds.length?`Gespeichert · ${ivIds.length} Intervall${ivIds.length>1?'e':''} zurückgesetzt`:'Gespeichert');nav(`#/car/${e.carId}/hist`)}
+ histQ='';histCat='';closeSheet();toast((ivIds.length?`Gespeichert · ${ivIds.length} Intervall${ivIds.length>1?'e':''} zurückgesetzt`:'Gespeichert')+tyMsg);nav(`#/car/${e.carId}/hist`)}
 function entryView(id){const e=S.entries.find(x=>x.id===id);if(!e)return;if(isPk(e))return pkView(id);
  const parts=(e.parts||[]).map(p=>`<div class="prow" style="padding-bottom:10px"><div class="row between"><b>${esc(p.name||'Teil')}</b><span class="amt">${p.price!=null?eur(p.price):''}</span></div>
  <div class="sub">${esc([p.qty!=null?fmtQ(p.qty)+' '+(p.unit||''):'',p.maker,p.partNo&&'Nr. '+p.partNo].filter(Boolean).join(' · '))}</div>${p.spec?`<div class="sub">Spezifikation: ${esc(p.spec)}</div>`:''}${p.shop?`<div class="sub">Bezug: ${esc(p.shop)}</div>`:''}${p.invId?'<div class="sub">📦 aus dem Lager</div>':''}${p.warranty?(()=>{const we=addMonths(e.date,p.warranty);return`<div class="sub" style="color:${we>=today()?'var(--green)':'var(--muted)'}">🛡️ Garantie bis ${fmtD(we)}${we>=today()?'':' (abgelaufen)'}</div>`})():''}</div>`).join('');
@@ -3100,7 +3116,7 @@ async function saveTyre(f){const fd=Object.fromEntries(new FormData(f));const ol
 async function tyreMount(id){const t=S.tyres.find(x=>x.id===id);const cur=carOdo(t.carId);
  for(const o of S.tyres.filter(x=>x.carId===t.carId&&x.mounted&&x.id!==id)){o.kmTotal=tyreKm(o);o.mounted=false;o.mountedOdo=null;await put('tyres',o)}
  t.mounted=true;t.mountedOdo=cur;t.mountedDate=today();await put('tyres',t);render();
- toast(`${t.season}reifen montiert`,'In Historie',()=>entryForm({carId:t.carId,category:'Reifen',title:`${t.season}reifen montiert`,notes:[t.brand,t.model,t.size,t.dot&&'DOT '+t.dot].filter(Boolean).join(' · ')}))}
+ toast(`${t.season}reifen montiert`,'In Historie',()=>entryForm({carId:t.carId,category:'Reifen',tyreId:t.id,title:`${t.season}reifen montiert`,notes:[t.brand,t.model,t.size,t.dot&&'DOT '+t.dot].filter(Boolean).join(' · ')}))}
 async function tyreUnmount(id){const t=S.tyres.find(x=>x.id===id);const loc=await askText('Reifen einlagern','Lagerort',t.location||'',{placeholder:'z. B. Keller, Reifenhotel',ok:'Einlagern'});if(loc===null)return;
  t.kmTotal=tyreKm(t);t.mounted=false;t.mountedOdo=null;t.location=loc.trim();await put('tyres',t);render();toast('Eingelagert')}
 
@@ -4065,7 +4081,7 @@ const A={
  navReset:()=>{navSave(NAV_DEFAULT.slice());navRefresh();toast('Leiste auf Standard zurückgesetzt')},
  tyGenOpen:d=>tyGenOpen(d.car),
  tyGenAck:async d=>{await tyreAck(d.car,d.k);closeSheet();render();toast('Erledigt – bis zur nächsten Saison')},
- tyGenEntry:async d=>{await tyreAck(d.car,d.k);closeSheet();entryForm({carId:d.car,category:'Reifen',title:`Reifenwechsel auf ${d.to}reifen`})},
+ tyGenEntry:async d=>{await tyreAck(d.car,d.k);closeSheet();entryForm({carId:d.car,category:'Reifen',title:`Reifenwechsel auf ${d.to}reifen`,tyreId:(S.tyres.find(t=>t.carId===d.car&&!t.mounted&&t.season===d.to)||{}).id||null})},
  dlNew:d=>dlNew(d.car),dlPreset:d=>{const f=$('#fDlNew');f.elements.namedItem('label').value=d.l;if(d.d)f.elements.namedItem('date').value=d.d;else f.elements.namedItem('date').focus()},
  carMenu:d=>carMenu(d.car),carDueAll:d=>{carDueAll=carDueAll===d.car?'':d.car;render()},
  carMenuGo:async(d,el)=>{const x=d.x,arg={car:d.car,id:d.car};if(!['carForm','printBook','exposeForm','qrSheet','sellForm'].includes(x))closeSheet();if(UNDO_LABEL[x])withUndo(x,()=>A[x](arg,el));else A[x](arg,el)},
@@ -4179,8 +4195,9 @@ const CHANGES={
  odoCar:()=>odoPlausShow(),
  chronAll:t=>{chronAll=t.value==='1';render()},
  entryCar:t=>{draft.intervalIds=checkedIv();draft.carId=t.value;draft.intervalIds=[...new Set([...draft.intervalIds.filter(id=>S.intervals.find(i=>i.id===id)?.carId===t.value),...autoIvIds(t.value,$('#fEntry [name=category]').value)])];
-  const o=$('#fEntry [name=odo]');const cur=carOdo(t.value);o.value=valN(cur);renderIvChecks()},
- entryCat:t=>{if(t.value==='Pickerl'){const cid=$('#fEntry [name=carId]').value;closeSheet(false,true);setTimeout(()=>pkForm({carId:cid}),50);return}draft.intervalIds=[...new Set([...checkedIv(),...autoIvIds(draft.carId,t.value)])];renderIvChecks()},
+  const o=$('#fEntry [name=odo]');const cur=carOdo(t.value);o.value=valN(cur);renderIvChecks();draft.tyreId=null;draft.tyrePicked=false;renderTyreBox()},
+ tyrePick:t=>{draft.tyreId=t.value||null;draft.tyrePicked=true},
+ entryCat:t=>{renderTyreBox();if(t.value==='Pickerl'){const cid=$('#fEntry [name=carId]').value;closeSheet(false,true);setTimeout(()=>pkForm({carId:cid}),50);return}draft.intervalIds=[...new Set([...checkedIv(),...autoIvIds(draft.carId,t.value)])];renderIvChecks()},
  partInv:t=>{draft.parts=readParts();const p=draft.parts[+t.dataset.i];const it=S.inventory.find(i=>i.id===t.value);
   if(it){p.name=it.name;p.maker=it.maker||p.maker;p.partNo=it.partNo||p.partNo;p.unit=it.unit||p.unit;p.spec=it.spec||p.spec;if(!p.qty)p.qty=it.unit==='g'||it.unit==='ml'?Math.min(it.qty||100,100):1;p.price=invPriceFor(it,p.qty,p.unit);p.shop=p.shop||'Lager'}renderParts();ivAutoMatch()},
  ivTpl:t=>{const tp=IV_TPL[+t.value];if(!tp)return;const f=$('#fIv'),F=n=>f.elements.namedItem(n);F('name').value=tp.name;F('km').value=valN(tp.km);F('months').value=valN(tp.months);F('category').value=tp.category||'';F('group').value=IV_GROUPS[tp.g];F('match').value=tp.match||''},
@@ -4311,7 +4328,7 @@ async function seed(){const P=(name,maker,qty,unit,price,o={})=>({name,maker,par
 })();
 
 /* ================= Updates ================= */
-const APP_VER='garage-v70';// EINZIGE Stelle für die Version – sw.js übernimmt sie beim Registrieren (sw.js?v=…)
+const APP_VER='garage-v71';// EINZIGE Stelle für die Version – sw.js übernimmt sie beim Registrieren (sw.js?v=…)
 const verNum=v=>+(/(\d+)\s*$/.exec(v||'')||[0,0])[1];
 /* Neue Version erkennen: index.html vom Server holen und die Versionsnummer vergleichen.
    Der Hinweis kommt nur, wenn der Server wirklich eine NEUERE Version hat. */
